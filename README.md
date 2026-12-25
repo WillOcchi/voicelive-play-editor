@@ -56,7 +56,7 @@ python3 -m pip install python-rtmidi
 python3 server.py
 ```
 
-Then open http://localhost:8730. On a Mac you can instead double-click `Start Editor.command`, which sets everything up the first time and opens the editor.
+Then open http://localhost:8730. On a Mac you can instead double-click `Start Editor.command`, which sets everything up the first time and opens the editor. On Linux, run `./start-editor.sh` (or double-click it if your file manager supports running shell scripts).
 
 The browser version needs Chrome, Edge or Firefox on a computer. Safari doesn't support Web MIDI.
 

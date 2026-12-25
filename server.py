@@ -136,11 +136,20 @@ class PedalLink:
 
     def __enter__(self):
         self.out, self.inp = rtmidi.MidiOut(), rtmidi.MidiIn()
-        if DEVICE not in self.out.get_ports():
-            raise PedalError("VoiceLive Play not found. Check the USB cable, and close VoiceSupport if it's open.")
-        self.out.open_port(self.out.get_ports().index(DEVICE))
-        self.inp.ignore_types(sysex=False)
-        self.inp.open_port(self.inp.get_ports().index(DEVICE))
+        try:
+            # On Linux/ALSA the port name has extra suffixes (e.g. "VoiceLive Play 28:0"), so match by substring.
+            out_port = next((p for p in self.out.get_ports() if DEVICE in p), None)
+            in_port = next((p for p in self.inp.get_ports() if DEVICE in p), None)
+            if not out_port or not in_port:
+                raise PedalError("VoiceLive Play not found. Check the USB cable, and close VoiceSupport if it's open.")
+            self.out.open_port(self.out.get_ports().index(out_port))
+            self.inp.ignore_types(sysex=False)
+            self.inp.open_port(self.inp.get_ports().index(in_port))
+        except Exception:
+            # __exit__ is not called when __enter__ raises; clean up here.
+            self.inp = None
+            self.out = None
+            raise
         if self.session:
             self.out.send_message(self.HEAD + [0x57, 0x00, 0x00, 0xF7])  # begin session
         return self
@@ -152,6 +161,11 @@ class PedalLink:
         finally:
             self.inp.close_port()
             self.out.close_port()
+            # Drop references so the rtmidi objects can be collected promptly.
+            # On Linux/ALSA, python-rtmidi may not release sequencer clients on
+            # GC; minimizing object lifetime reduces the leak.
+            self.inp = None
+            self.out = None
 
     def drain(self):
         while self.inp.get_message():
@@ -303,17 +317,42 @@ def write_setup_many(pairs):
     return False, now, f"The pedal {why} for {names}. The screen shows what it holds now."
 
 
+_status_out = None
+_status_in = None
+_status_rtmidi = None
+
+
+def _status_midi():
+    """Lazily created, reused rtmidi objects for status polling.
+
+    Creating new MidiOut/MidiIn on every call leaks ALSA sequencer clients on
+    Linux (python-rtmidi does not release them on GC). Reusing two objects for
+    the process lifetime keeps the client count constant. Recreated if the
+    rtmidi module is swapped (tests replace it with a fake)."""
+    global _status_out, _status_in, _status_rtmidi
+    if _status_out is None or _status_rtmidi is not rtmidi:
+        _status_out = rtmidi.MidiOut()
+        _status_in = rtmidi.MidiIn()
+        _status_in.ignore_types(sysex=False)
+        _status_rtmidi = rtmidi
+    return _status_out, _status_in
+
+
 def pedal_answers():
     """True only if the pedal replies to a MIDI identity request. macOS's port list can go stale after unplugging."""
     if not lock.acquire(blocking=False):
         return True  # busy talking to the pedal right now
     try:
-        out, inp = rtmidi.MidiOut(), rtmidi.MidiIn()
-        if DEVICE not in out.get_ports() or DEVICE not in inp.get_ports():
+        out, inp = _status_midi()
+        # On Linux/ALSA the port name has extra suffixes (e.g. "VoiceLive Play 28:0"), so match by substring.
+        out_port = next((p for p in out.get_ports() if DEVICE in p), None)
+        in_port = next((p for p in inp.get_ports() if DEVICE in p), None)
+        if not out_port or not in_port:
             return False
-        inp.ignore_types(sysex=False)
-        inp.open_port(inp.get_ports().index(DEVICE))
-        out.open_port(out.get_ports().index(DEVICE))
+        out.close_port()  # no-op if no port is open; ensures a clean state before reopening
+        inp.close_port()
+        inp.open_port(inp.get_ports().index(in_port))
+        out.open_port(out.get_ports().index(out_port))
         out.send_message([0xF0, 0x7E, 0x7F, 0x06, 0x01, 0xF7])
         deadline = time.time() + 0.4
         answered = False
