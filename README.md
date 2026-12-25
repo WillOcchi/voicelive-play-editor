@@ -60,6 +60,10 @@ Then open http://localhost:8730. On a Mac you can instead double-click `Start Ed
 
 The browser version needs Chrome, Edge or Firefox on a computer. Safari doesn't support Web MIDI.
 
+## License
+
+GPL-3.0. See [LICENSE](LICENSE) for the full text.
+
 ## Not affiliated
 
 This is an independent project. It is not made, endorsed or supported by TC-Helicon or Music Tribe. VoiceLive and
