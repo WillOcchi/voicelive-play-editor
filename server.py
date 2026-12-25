@@ -319,6 +319,7 @@ def write_setup_many(pairs):
 
 _status_out = None
 _status_in = None
+_status_rtmidi = None
 
 
 def _status_midi():
@@ -326,12 +327,14 @@ def _status_midi():
 
     Creating new MidiOut/MidiIn on every call leaks ALSA sequencer clients on
     Linux (python-rtmidi does not release them on GC). Reusing two objects for
-    the process lifetime keeps the client count constant."""
-    global _status_out, _status_in
-    if _status_out is None:
+    the process lifetime keeps the client count constant. Recreated if the
+    rtmidi module is swapped (tests replace it with a fake)."""
+    global _status_out, _status_in, _status_rtmidi
+    if _status_out is None or _status_rtmidi is not rtmidi:
         _status_out = rtmidi.MidiOut()
         _status_in = rtmidi.MidiIn()
         _status_in.ignore_types(sysex=False)
+        _status_rtmidi = rtmidi
     return _status_out, _status_in
 
 
@@ -346,10 +349,8 @@ def pedal_answers():
         in_port = next((p for p in inp.get_ports() if DEVICE in p), None)
         if not out_port or not in_port:
             return False
-        if out.is_port_open():
-            out.close_port()
-        if inp.is_port_open():
-            inp.close_port()
+        out.close_port()  # no-op if no port is open; ensures a clean state before reopening
+        inp.close_port()
         inp.open_port(inp.get_ports().index(in_port))
         out.open_port(out.get_ports().index(out_port))
         out.send_message([0xF0, 0x7E, 0x7F, 0x06, 0x01, 0xF7])
