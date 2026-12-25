@@ -136,11 +136,14 @@ class PedalLink:
 
     def __enter__(self):
         self.out, self.inp = rtmidi.MidiOut(), rtmidi.MidiIn()
-        if DEVICE not in self.out.get_ports():
+        # On Linux/ALSA the port name has extra suffixes (e.g. "VoiceLive Play 28:0"), so match by substring.
+        out_port = next((p for p in self.out.get_ports() if DEVICE in p), None)
+        in_port = next((p for p in self.inp.get_ports() if DEVICE in p), None)
+        if not out_port or not in_port:
             raise PedalError("VoiceLive Play not found. Check the USB cable, and close VoiceSupport if it's open.")
-        self.out.open_port(self.out.get_ports().index(DEVICE))
+        self.out.open_port(self.out.get_ports().index(out_port))
         self.inp.ignore_types(sysex=False)
-        self.inp.open_port(self.inp.get_ports().index(DEVICE))
+        self.inp.open_port(self.inp.get_ports().index(in_port))
         if self.session:
             self.out.send_message(self.HEAD + [0x57, 0x00, 0x00, 0xF7])  # begin session
         return self
@@ -309,11 +312,13 @@ def pedal_answers():
         return True  # busy talking to the pedal right now
     try:
         out, inp = rtmidi.MidiOut(), rtmidi.MidiIn()
-        if DEVICE not in out.get_ports() or DEVICE not in inp.get_ports():
+        out_port = next((p for p in out.get_ports() if DEVICE in p), None)
+        in_port = next((p for p in inp.get_ports() if DEVICE in p), None)
+        if not out_port or not in_port:
             return False
         inp.ignore_types(sysex=False)
-        inp.open_port(inp.get_ports().index(DEVICE))
-        out.open_port(out.get_ports().index(DEVICE))
+        inp.open_port(inp.get_ports().index(in_port))
+        out.open_port(out.get_ports().index(out_port))
         out.send_message([0xF0, 0x7E, 0x7F, 0x06, 0x01, 0xF7])
         deadline = time.time() + 0.4
         answered = False
